@@ -17,7 +17,9 @@ dependencies {
 
     implementation 'org.telegram:telegrambots-longpolling:7.10.0'
     implementation 'org.telegram:telegrambots-client:7.10.0'
-    // slf4j-simple убран: Spring Boot приносит свой Logback
+
+    // JSON для MusicBrainz в MusicStorageService
+    implementation 'com.fasterxml.jackson.core:jackson-databind'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation platform('org.junit:junit-bom:5.11.3')

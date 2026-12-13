@@ -7,23 +7,25 @@ import com.flowme.core.service.MusicStorageService;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * Адаптер к {@link MusicStorageService}. Поиск только в памяти, без API.
+ */
 public class StubTrackInfoClient implements TrackInfoClient {
 
-    private final MusicStorageService storageService;
+    private final MusicStorageService storage;
 
-    public StubTrackInfoClient(MusicStorageService storageService) {
-        this.storageService = storageService;
+    public StubTrackInfoClient(MusicStorageService storage) {
+        this.storage = storage;
     }
 
     @Override
     public Optional<Track> findTrack(String query) {
-        List<Track> found = storageService.processQueue(query);
-        return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
+        return storage.findInMemory(query);
     }
 
     @Override
     public List<Track> findSimilar(Track base, int limit) {
-        return storageService.getAllSavedTracks().stream()
+        return storage.getAllSavedTracks().stream()
                 .filter(t -> !t.equals(base))
                 .limit(limit)
                 .toList();

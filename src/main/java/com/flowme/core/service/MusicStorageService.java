@@ -1,246 +1,260 @@
 package com.flowme.core.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flowme.client.MusicBrainzTrackSource;
 import com.flowme.core.domain.Track;
+import com.flowme.core.port.ExternalTrackSource;
 
 import java.io.IOException;
-import java.net.URI;
-import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
+/**
+ * Единое хранилище треков: память (txt + кэш) и очередь на подгрузку.
+ * Внешний API вызывается только из {@link #processQueueOnStartup()}.
+ */
 public class MusicStorageService {
 
-    private static final String USER_AGENT = "TGMusicBot/1.0 ( timur.dev@example.com )";
-
-    private final HttpClient httpClient;
-    private final ObjectMapper objectMapper;
+    private final ExternalTrackSource externalSource;
     private final Path storageFile;
     private final Path queueFile;
 
-    // Кэш в оперативной памяти: хранит треки и по запросу, и по ключу "исполнитель|название"
-    private final Map<String, Track> memoryCache = new ConcurrentHashMap<>();
+    /** Уникальные треки: ключ artist|title в lower-case. */
+    private final Map<String, Track> byUniqueKey = new ConcurrentHashMap<>();
 
+    /** Продакшен: MusicBrainz. */
     public MusicStorageService(String memoryFilePath, String queueFilePath) {
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
-        this.objectMapper = new ObjectMapper();
+        this(memoryFilePath, queueFilePath, new MusicBrainzTrackSource());
+    }
+
+    /** Для тестов: подмена внешнего источника. */
+    public MusicStorageService(String memoryFilePath, String queueFilePath, ExternalTrackSource externalSource) {
+        this.externalSource = externalSource;
         this.storageFile = Path.of(memoryFilePath);
         this.queueFile = Path.of(queueFilePath);
+        ensureFiles();
+        loadAndCleanMemory();
+    }
 
-        loadAndCleanFile();
+    // ---------- память ----------
+
+    /** Поиск только в локальной памяти (без API). */
+    public Optional<Track> findInMemory(String query) {
+        String q = normalize(query);
+        if (q.isEmpty()) {
+            return Optional.empty();
+        }
+        return byUniqueKey.values().stream()
+                .filter(t -> normalize(t.artist() + " " + t.title()).contains(q))
+                .findFirst();
+    }
+
+    public List<Track> getAllSavedTracks() {
+        return byUniqueKey.values().stream().distinct().toList();
+    }
+
+    // ---------- очередь ----------
+
+    /**
+     * Добавляет запрос в очередь, если такого ещё нет (без учёта регистра).
+     * @return true, если добавили; false, если уже был в очереди
+     */
+    public synchronized boolean addToQueue(String query) {
+        String line = query == null ? "" : query.trim();
+        if (line.isEmpty()) {
+            return false;
+        }
+        List<String> queue = readQueueLines();
+        String n = normalize(line);
+        boolean exists = queue.stream().anyMatch(s -> normalize(s).equals(n));
+        if (exists) {
+            return false;
+        }
+        try {
+            Files.writeString(queueFile, line + System.lineSeparator(), StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            return true;
+        } catch (IOException e) {
+            System.err.println("Ошибка записи в очередь: " + e.getMessage());
+            return false;
+        }
+    }
+
+    public List<String> listQueue() {
+        return readQueueLines();
     }
 
     /**
-     * 1. Загружает треки из tracks_memory.txt при старте и сразу удаляет из файла дубликаты.
+     * Обработка очереди при старте бота.
+     * Для каждого запроса — внешний источник; найденные пишем в память без дублей;
+     * необработанные оставляем в очереди.
+     *
+     * @return сколько треков подгружено
      */
-    private void loadAndCleanFile() {
+    public synchronized int processQueueOnStartup() {
+        List<String> queue = readQueueLines();
+        if (queue.isEmpty()) {
+            System.out.println("Очередь подгрузки пуста");
+            return 0;
+        }
+
+        System.out.println("Обработка очереди: " + queue.size() + " запрос(ов)");
+        List<String> stillPending = new ArrayList<>();
+        int loaded = 0;
+
+        for (String query : queue) {
+            if (findInMemory(query).isPresent()) {
+                System.out.println("Уже в памяти, убираем из очереди: " + query);
+                continue;
+            }
+
+            Optional<Track> found = externalSource.find(query);
+            if (found.isPresent()) {
+                Track track = found.get();
+                if (saveIfAbsent(track)) {
+                    loaded++;
+                    System.out.println("Подгружен: " + track.format());
+                } else {
+                    System.out.println("Уже был в памяти: " + track.format());
+                }
+            } else {
+                stillPending.add(query);
+                System.out.println("Не найден во внешнем источнике, остаётся в очереди: " + query);
+            }
+        }
+
+        writeQueue(stillPending);
+        System.out.println("Очередь обработана: подгружено " + loaded + ", осталось " + stillPending.size());
+        return loaded;
+    }
+
+    // ---------- internal ----------
+
+    private void ensureFiles() {
+        try {
+            if (storageFile.getParent() != null) {
+                Files.createDirectories(storageFile.getParent());
+            }
+            if (!Files.exists(storageFile)) {
+                Files.writeString(storageFile, "", StandardCharsets.UTF_8);
+            }
+            if (!Files.exists(queueFile)) {
+                Files.writeString(queueFile, "", StandardCharsets.UTF_8);
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("Не удалось создать файлы хранилища: " + e.getMessage(), e);
+        }
+    }
+
+    private void loadAndCleanMemory() {
         if (!Files.exists(storageFile)) {
             return;
         }
         try {
             List<String> lines = Files.readAllLines(storageFile, StandardCharsets.UTF_8);
-            Map<String, Track> uniqueTracks = new LinkedHashMap<>();
+            Map<String, Track> unique = new LinkedHashMap<>();
 
             for (String line : lines) {
-                if (line.isBlank()) continue;
-                String[] parts = line.split("\\|");
-                if (parts.length == 3) {
-                    String artist = parts[0].trim();
-                    String title = parts[1].trim();
-                    long seconds = Long.parseLong(parts[2].trim());
-
-                    Track track = new Track(artist, title, Duration.ofSeconds(seconds));
-                    String uniqueKey = buildUniqueKey(track);
-
-                    uniqueTracks.putIfAbsent(uniqueKey, track);
-                    memoryCache.put(uniqueKey, track);
-                    memoryCache.put(title.toLowerCase(), track);
+                if (line.isBlank() || line.startsWith("#")) {
+                    continue;
                 }
+                parseMemoryLine(line).ifPresent(track -> unique.putIfAbsent(uniqueKey(track), track));
             }
 
-            // Перезаписываем файл без повторов
-            List<String> cleanLines = uniqueTracks.values().stream()
-                    .map(t -> t.artist() + "|" + t.title() + "|" + (t.length() != null ? t.length().getSeconds() : 0))
+            byUniqueKey.clear();
+            byUniqueKey.putAll(unique);
+
+            List<String> clean = unique.values().stream()
+                    .map(Track::toFileLine)
                     .toList();
-            Files.write(storageFile, cleanLines, StandardCharsets.UTF_8);
-
+            Files.write(storageFile, clean, StandardCharsets.UTF_8);
+            if (lines.size() != clean.size()) {
+                System.out.println("Память: убрано дубликатов: " + (lines.size() - clean.size()));
+            }
         } catch (Exception e) {
-            System.err.println("Ошибка чтения или очистки файла памяти: " + e.getMessage());
+            System.err.println("Ошибка чтения/очистки памяти: " + e.getMessage());
         }
     }
 
-    private String buildUniqueKey(Track track) {
-        return (track.artist() + "|" + track.title()).toLowerCase().trim();
-    }
-
-    private synchronized void appendToFile(Track track) {
+    private boolean saveIfAbsent(Track track) {
+        String key = uniqueKey(track);
+        if (byUniqueKey.containsKey(key)) {
+            return false;
+        }
+        byUniqueKey.put(key, track);
         try {
-            long seconds = track.length() != null ? track.length().getSeconds() : 0;
-            String line = track.artist() + "|" + track.title() + "|" + seconds + System.lineSeparator();
-            Files.writeString(
-                    storageFile,
-                    line,
-                    StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.APPEND
-            );
+            Files.writeString(storageFile, track.toFileLine() + System.lineSeparator(),
+                    StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            return true;
         } catch (IOException e) {
-            System.err.println("Ошибка записи трека в файл: " + e.getMessage());
+            System.err.println("Ошибка записи в память: " + e.getMessage());
+            byUniqueKey.remove(key);
+            return false;
         }
     }
 
-    private synchronized void removeFromQueueFile(String query) {
-        if (!Files.exists(queueFile)) return;
+    private List<String> readQueueLines() {
         try {
-            List<String> lines = Files.readAllLines(queueFile, StandardCharsets.UTF_8);
-            List<String> updated = lines.stream()
-                    .filter(line -> !line.trim().equalsIgnoreCase(query.trim()))
+            if (!Files.exists(queueFile)) {
+                return List.of();
+            }
+            return Files.readAllLines(queueFile, StandardCharsets.UTF_8).stream()
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty() && !s.startsWith("#"))
                     .collect(Collectors.toList());
-            Files.write(queueFile, updated, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            System.err.println("Ошибка очистки очереди: " + e.getMessage());
-        }
-    }
-
-    /**
-     * 2. Обрабатывает очередь, не записывает дубликаты и чистит файл очереди.
-     */
-    public synchronized List<Track> processQueue(String rawQueueText) {
-        if (rawQueueText == null || rawQueueText.isBlank()) {
+            System.err.println("Ошибка чтения очереди: " + e.getMessage());
             return List.of();
         }
-
-        List<String> queries = Arrays.stream(rawQueueText.split("\\R"))
-                .map(String::trim)
-                .filter(line -> !line.isEmpty())
-                .collect(Collectors.toList());
-
-        List<Track> processedTracks = new ArrayList<>();
-
-        for (String query : queries) {
-            String cacheKey = query.toLowerCase();
-
-            // Если трек уже есть в памяти, просто убираем его из очереди и идем дальше
-            if (memoryCache.containsKey(cacheKey)) {
-                processedTracks.add(memoryCache.get(cacheKey));
-                removeFromQueueFile(query);
-                continue;
-            }
-
-            searchSingleTrack(query).ifPresent(track -> {
-                String uniqueKey = buildUniqueKey(track);
-
-                // Пишем в файл ТОЛЬКО если такой пары Исполнитель|Название еще нет
-                if (!memoryCache.containsKey(uniqueKey)) {
-                    appendToFile(track);
-                }
-
-                memoryCache.put(uniqueKey, track);
-                memoryCache.put(cacheKey, track);
-                processedTracks.add(track);
-                removeFromQueueFile(query);
-            });
-
-            sleepQuietly(1100);
-        }
-
-        return processedTracks;
     }
 
-    /**
-     * 3. Ищет трек в MusicBrainz (берет до 5 результатов, чтобы найти ненулевую длительность).
-     */
-    private Optional<Track> searchSingleTrack(String trackTitle) {
-        String baseUrl = "https://musicbrainz.org" + "/ws/2/recording/";
-        String luceneQuery = "recording:\"" + trackTitle.replace("\"", "") + "\"";
-        String encodedQuery = URLEncoder.encode(luceneQuery, StandardCharsets.UTF_8);
-        String params = "?fmt=json&limit=5&query=" + encodedQuery;
-
-        for (int attempt = 1; attempt <= 3; attempt++) {
-            try {
-                HttpRequest request = HttpRequest.newBuilder()
-                        .uri(URI.create(baseUrl + params))
-                        .header("User-Agent", USER_AGENT)
-                        .header("Accept", "application/json")
-                        .timeout(Duration.ofSeconds(10))
-                        .GET()
-                        .build();
-
-                HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-
-                if (response.statusCode() == 200) {
-                    JsonNode root = objectMapper.readTree(response.body());
-                    JsonNode recordings = root.path("recordings");
-
-                    if (recordings.isArray() && !recordings.isEmpty()) {
-                        // 1. Всегда берем самый релевантный трек (самый популярный артист)
-                        JsonNode bestItem = recordings.get(0);
-                        String title = bestItem.path("title").asText(trackTitle);
-
-                        String artist = "Unknown Artist";
-                        JsonNode artistCredit = bestItem.path("artist-credit");
-                        if (artistCredit.isArray() && !artistCredit.isEmpty()) {
-                            artist = artistCredit.get(0).path("name").asText("Unknown Artist");
-                        }
-
-                        // 2. Ищем длительность сначала у этой записи, а если там 0 — у других записей ЭТОГО ЖЕ артиста
-                        long lengthMs = bestItem.path("length").asLong(0);
-                        if (lengthMs == 0) {
-                            for (JsonNode rec : recordings) {
-                                String recArtist = rec.path("artist-credit").path(0).path("name").asText("");
-                                long recLen = rec.path("length").asLong(0);
-                                if (recArtist.equalsIgnoreCase(artist) && recLen > 0) {
-                                    lengthMs = recLen;
-                                    break;
-                                }
-                            }
-                        }
-
-                        long durationSeconds = Math.round(lengthMs / 1000.0);
-                        artist = artist.replace("|", "-");
-                        title = title.replace("|", "-");
-
-                        return Optional.of(new Track(artist, title, Duration.ofSeconds(durationSeconds)));
-                    }
-                    return Optional.empty();
-                } else if (response.statusCode() == 503) {
-                    sleepQuietly(2500);
-                } else {
-                    return Optional.empty();
-                }
-            } catch (Exception e) {
-                sleepQuietly(2000);
-            }
-        }
-        return Optional.empty();
-    }
-
-    public List<Track> getAllSavedTracks() {
-        return memoryCache.values().stream().distinct().toList();
-    }
-
-    private void sleepQuietly(long millis) {
+    private void writeQueue(List<String> lines) {
         try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            String content = lines.isEmpty()
+                    ? ""
+                    : String.join(System.lineSeparator(), lines) + System.lineSeparator();
+            Files.writeString(queueFile, content, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            System.err.println("Ошибка записи очереди: " + e.getMessage());
         }
+    }
+
+    private static Optional<Track> parseMemoryLine(String line) {
+        String[] parts = line.split("\\|", 3);
+        if (parts.length < 2) {
+            return Optional.empty();
+        }
+        String artist = parts[0].trim();
+        String title = parts[1].trim();
+        long seconds = 0;
+        if (parts.length == 3) {
+            try {
+                seconds = Long.parseLong(parts[2].trim());
+            } catch (NumberFormatException ignored) {
+                // leave 0
+            }
+        }
+        if (artist.isEmpty() || title.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new Track(artist, title, Duration.ofSeconds(Math.max(0, seconds))));
+    }
+
+    private static String uniqueKey(Track track) {
+        return normalize(track.artist() + "|" + track.title());
+    }
+
+    private static String normalize(String s) {
+        return s == null ? "" : s.toLowerCase(Locale.ROOT).trim();
     }
 }

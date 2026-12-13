@@ -1,8 +1,8 @@
 package com.flowme.telegram.command;
 
 import com.flowme.core.exception.InvalidArgumentException;
+import com.flowme.core.service.TrackLookupResult;
 import com.flowme.core.service.TrackService;
-import com.flowme.core.service.TrackService.TrackLookupResult;
 import com.flowme.telegram.model.BotReply;
 import com.flowme.telegram.model.IncomingMessage;
 import org.springframework.stereotype.Component;
@@ -33,4 +33,3 @@ public class TrackCommand extends AbstractCommand {
         return BotReply.text(result.queueMessage());
     }
 }
-//dg

@@ -1,10 +1,14 @@
 package com.flowme;
 
 import com.flowme.client.StubTrackInfoClient;
+import com.flowme.core.port.LoadQueueStore;
 import com.flowme.core.port.TrackInfoClient;
+import com.flowme.core.port.TrackStore;
+import com.flowme.core.port.UserStore;
 import com.flowme.core.service.MusicStorageService;
 import com.flowme.core.service.TrackService;
-import com.flowme.core.storage.FileTrackMemory;
+import com.flowme.core.service.UserService;
+import com.flowme.core.storage.*;
 import com.flowme.telegram.CommandRouter;
 import com.flowme.telegram.FlowmeMusicBot;
 import com.flowme.telegram.command.*;
@@ -25,17 +29,17 @@ import java.util.concurrent.CompletableFuture;
 public class BotApplication {
 
     public static void main(String[] args) {
-        // 1. Инициализируем сервис памяти (подгрузит уже сохраненные треки из memory.txt)
-        MusicStorageService storageService = new MusicStorageService("data/tracks_memory.txt", "data/tracks_queue.txt");
+        Database database = new Database("jdbc:h2:file:./data/flowme;AUTO_SERVER=TRUE", "sa", "");
+        database.initSchema();
+        TrackStore trackStore = new JdbcTrackStore(database);
+        LoadQueueStore queueStore = new JdbcLoadQueueStore(database);
+        UserStore userStore = new JdbcUserStore(database);
+        MusicStorageService storageService = new MusicStorageService(trackStore, queueStore);
 
-        // 2. Запускаем фоновую закачку из файла очереди при старте
+// 2. Фоновая подгрузка очереди при старте (очередь теперь читается из БД, а не из файла)
         CompletableFuture.runAsync(() -> {
             try {
-                Path queuePath = Path.of("data/tracks_queue.txt");
-                if (Files.exists(queuePath)) {
-                    String rawQueue = Files.readString(queuePath);
-                    storageService.processQueue(rawQueue);
-                }
+                storageService.processQueueOnStartup();
             } catch (Exception e) {
                 System.err.println("Ошибка при фоновой загрузке очереди: " + e.getMessage());
             }
@@ -57,13 +61,21 @@ public class BotApplication {
             Path dataDir = Path.of("data");
             FileTrackMemory memory = new FileTrackMemory(dataDir);
             TrackInfoClient trackClient = new StubTrackInfoClient(storageService);
-            TrackService trackService = new TrackService(trackClient, memory);
+            TrackService trackService = new TrackService(storageService);
+            UserService userService = new UserService(storageService, userStore);
             List<CommandHandler> handlers = new ArrayList<>();
 
             // 1. Простые команды
             handlers.add(new StartCommand());
             handlers.add(new AboutCommand());
             handlers.add(new AuthorCommand());
+            // Команды пользователя: коллекция и плейлисты
+            handlers.add(UserCommand.fav(userService));
+            handlers.add(UserCommand.favs(userService));
+            handlers.add(UserCommand.playlist(userService));
+            handlers.add(UserCommand.playlists(userService));
+            handlers.add(UserCommand.showPlaylist(userService));
+            handlers.add(UserCommand.addTo(userService));
 
             // 2. Музыкальные команды (память + очередь)
             handlers.add(new TrackCommand(trackService));

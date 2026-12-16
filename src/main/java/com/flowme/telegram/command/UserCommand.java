@@ -1,13 +1,14 @@
 package com.flowme.telegram.command;
 
 import com.flowme.core.service.UserService;
+import com.flowme.telegram.model.BotReply;
+import com.flowme.telegram.model.IncomingMessage;
 
 /**
  * Команды пользователя: коллекция треков и плейлисты.
  * Вся логика уже в UserService, здесь только разбор аргументов и привязка к имени команды.
  */
 public class UserCommand implements CommandHandler {
-
     /** Что делает команда: (id пользователя, текст после команды) -> текст ответа. */
     @FunctionalInterface
     public interface Action {
@@ -21,6 +22,22 @@ public class UserCommand implements CommandHandler {
         this.name = name;
         this.action = action;
     }
+    @Override
+    public String name() {
+        return name;
+    }
+
+    @Override
+    public String description() {
+        return ""; // или добавь поле description, если хочешь выводить описание в /help
+    }
+
+    @Override
+    public BotReply handle(IncomingMessage message) {
+        String replyText = action.run(message.userId(), message.args());
+        return BotReply.text(replyText);
+    }
+
 
 
     // =============================================================================

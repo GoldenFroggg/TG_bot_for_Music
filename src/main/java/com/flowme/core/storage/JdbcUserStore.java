@@ -50,6 +50,26 @@ public class JdbcUserStore implements UserStore {
     }
 
     @Override
+    public void saveUser(long id, String displayName) {
+
+    }
+
+    @Override
+    public void addCollectionTrack(long userId, Track track) {
+
+    }
+
+    @Override
+    public void createPlaylist(long userId, String name) {
+
+    }
+
+    @Override
+    public void addPlaylistTrack(long userId, String playlistName, Track track) {
+
+    }
+
+    @Override
     public void save(User user) {
         try (Connection c = db.open()) {
             c.setAutoCommit(false);

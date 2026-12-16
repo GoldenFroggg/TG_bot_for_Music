@@ -1,9 +1,11 @@
 package com.flowme.telegram.command;
 
+import com.flowme.telegram.menu.MainMenu;
 import com.flowme.telegram.model.BotReply;
 import com.flowme.telegram.model.IncomingMessage;
-import java.util.stream.Collectors;
+
 import java.util.List;
+import java.util.stream.Collectors;
 
 public class HelpCommand extends AbstractCommand {
 
@@ -18,19 +20,28 @@ public class HelpCommand extends AbstractCommand {
     protected BotReply execute(IncomingMessage message) {
         String args = message.args().trim().toLowerCase().replace("/", "");
         if (!args.isEmpty()) {
-            for (int i = 0; i < handlers.size(); i++) {
-                if (handlers.get(i).name().equals("/" + args)) {
-                    return BotReply.text(handlers.get(i).name() + " — " + handlers.get(i).description());
+            for (CommandHandler handler : handlers) {
+                if (handler.name().equals("/" + args)) {
+                    String desc = handler.description();
+                    if (desc == null || desc.isBlank()) {
+                        desc = "описание не задано";
+                    }
+                    return BotReply.text(handler.name() + " — " + desc);
                 }
             }
             return BotReply.text("Такой команды нет");
         }
-        else {
-            String text = handlers.stream()
-                    .map(h -> h.name() + " — " + h.description())
-                    .sorted()
-                    .collect(Collectors.joining("\n"));
-            return BotReply.text("Доступные команды:\n" + text);
-        }
+
+        String text = handlers.stream()
+                .map(h -> {
+                    String desc = h.description();
+                    if (desc == null || desc.isBlank()) {
+                        desc = "описание не задано";
+                    }
+                    return h.name() + " — " + desc;
+                })
+                .sorted()
+                .collect(Collectors.joining("\n"));
+        return MainMenu.helpText("Доступные команды:\n" + text);
     }
 }

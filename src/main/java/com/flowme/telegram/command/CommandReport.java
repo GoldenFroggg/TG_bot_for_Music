@@ -29,7 +29,7 @@ public class CommandReport extends AbstractCommand {
 
         // Если текст пустой — просим написать
         if (reportText.isEmpty()) {
-            return new BotReply("Пожалуйста, напишите текст после команды. Пример: /report У меня всё сломалось");
+            return BotReply.text("Пожалуйста, напишите текст после команды. Пример: /report У меня всё сломалось");
         }
 
         // Формируем красивое сообщение для вас с Кентом
@@ -43,11 +43,11 @@ public class CommandReport extends AbstractCommand {
             telegramClient.execute(SendMessage.builder().chatId(KENT_ID).text(fullText).build());
 
             // Возвращаем пользователю ответ об успехе
-            return new BotReply("✅ Ваше сообщение успешно отправлено разработчикам!");
+            return BotReply.text("✅ Ваше сообщение успешно отправлено разработчикам!");
 
         } catch (TelegramApiException e) {
-            // Если Телеграм выдал ошибку (например, Кент не нажал /start у бота)
-            return new BotReply("❌ Ошибка при отправке: " + e.getMessage());
+            // Если Телеграм выдал ошибка (например, Кент не нажал /start у бота)
+            return BotReply.text("❌ Ошибка при отправке: " + e.getMessage());
         }
     }
 }

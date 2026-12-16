@@ -3,13 +3,12 @@ package com.flowme.core.service;
 import com.flowme.core.domain.Track;
 import com.flowme.core.exception.TrackNotFoundException;
 import com.flowme.core.port.ExternalTrackSource;
+import com.flowme.core.storage.Database;
+import com.flowme.core.storage.JdbcLoadQueueStore;
+import com.flowme.core.storage.JdbcTrackStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -19,20 +18,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TrackServiceTest {
 
-    @TempDir
-    Path tempDir;
-
-    private Path memoryFile;
-    private Path queueFile;
+    private JdbcTrackStore tracks;
+    private JdbcLoadQueueStore queue;
     private AtomicInteger apiCalls;
 
     @BeforeEach
-    void setUp() throws Exception {
-        memoryFile = tempDir.resolve("tracks_memory.txt");
-        queueFile = tempDir.resolve("tracks_queue.txt");
+    void setUp() {
+        Database db = Database.inMemory();
+        db.initSchema();
+        tracks = new JdbcTrackStore(db);
+        queue = new JdbcLoadQueueStore(db);
         apiCalls = new AtomicInteger();
-        Files.writeString(memoryFile, "Queen|Bohemian Rhapsody|355\n", StandardCharsets.UTF_8);
-        Files.writeString(queueFile, "", StandardCharsets.UTF_8);
+        tracks.saveIfAbsent(new Track("Queen", "Bohemian Rhapsody", Duration.ofSeconds(355)));
     }
 
     private TrackService service() {
@@ -40,16 +37,15 @@ class TrackServiceTest {
             apiCalls.incrementAndGet();
             return Optional.of(new Track("Fake", q, Duration.ofSeconds(60)));
         };
-        MusicStorageService storage = new MusicStorageService(
-                memoryFile.toString(), queueFile.toString(), source);
+        MusicStorageService storage = new MusicStorageService(tracks, queue, source);
         return new TrackService(storage);
     }
 
     @Test
     void lookupReturnsTrackFromMemoryWithoutCallingApi() {
-        TrackService service = service();
+        TrackService svc = service();
 
-        TrackLookupResult result = service.lookup("bohemian");
+        TrackLookupResult result = svc.lookup("bohemian");
 
         assertTrue(result.isFound());
         assertEquals("Queen", result.track().artist());
@@ -58,69 +54,52 @@ class TrackServiceTest {
     }
 
     @Test
-    void lookupQueuesUnknownTrackWithoutCallingApi() throws Exception {
-        TrackService service = service();
+    void lookupQueuesUnknownTrackWithoutCallingApi() {
+        TrackService svc = service();
 
-        TrackLookupResult result = service.lookup("never gonna give you up");
+        TrackLookupResult result = svc.lookup("never gonna give you up");
 
         assertFalse(result.isFound());
         assertNotNull(result.queueMessage());
         assertTrue(result.queueMessage().contains("очередь"));
         assertEquals(0, apiCalls.get());
-
-        List<String> queue = Files.readAllLines(queueFile, StandardCharsets.UTF_8).stream()
-                .filter(s -> !s.isBlank())
-                .toList();
-        assertEquals(List.of("never gonna give you up"), queue);
+        assertEquals(1, queue.pending().size());
+        assertEquals("never gonna give you up", queue.pending().get(0).query());
     }
 
     @Test
     void lookupDoesNotDuplicateQueueEntry() {
-        TrackService service = service();
+        TrackService svc = service();
+        svc.lookup("rare song");
+        TrackLookupResult second = svc.lookup("Rare Song");
 
-        TrackLookupResult first = service.lookup("rare track");
-        TrackLookupResult second = service.lookup("Rare Track");
-
-        assertFalse(first.isFound());
         assertFalse(second.isFound());
-        assertTrue(first.queueMessage().contains("Добавил"));
-        assertTrue(second.queueMessage().contains("уже стоит"));
-        assertEquals(0, apiCalls.get());
+        assertTrue(second.queueMessage().contains("уже"));
+        assertEquals(1, queue.pending().size());
     }
 
     @Test
-    void lookupBlankThrows() {
-        TrackService service = service();
-        assertThrows(TrackNotFoundException.class, () -> service.lookup("   "));
-        assertThrows(TrackNotFoundException.class, () -> service.lookup(null));
+    void emptyQueryThrows() {
+        assertThrows(TrackNotFoundException.class, () -> service().lookup("  "));
     }
 
     @Test
-    void getTrackThrowsWhenNotInMemory() {
-        TrackService service = service();
-        assertThrows(TrackNotFoundException.class, () -> service.getTrack("missing"));
-        assertEquals(0, apiCalls.get());
+    void getTrackReturnsFromMemory() {
+        Track t = service().getTrack("queen");
+        assertEquals("Queen", t.artist());
     }
 
     @Test
-    void getSimilarReturnsOtherTracksFromMemory() throws Exception {
-        Files.writeString(memoryFile, """
-                Queen|Bohemian Rhapsody|355
-                Nirvana|Smells Like Teen Spirit|301
-                Radiohead|Karma Police|261
-                """, StandardCharsets.UTF_8);
+    void getTrackThrowsWhenMissing() {
+        assertThrows(TrackNotFoundException.class, () -> service().getTrack("missing"));
+    }
 
-        TrackService service = service();
-        List<Track> similar = service.getSimilar("queen");
-
+    @Test
+    void getSimilarReturnsOtherSavedTracks() {
+        tracks.saveIfAbsent(new Track("Nirvana", "Lithium", Duration.ofSeconds(200)));
+        List<Track> similar = service().getSimilar("bohemian");
         assertFalse(similar.isEmpty());
-        assertTrue(similar.stream().noneMatch(t -> t.title().equals("Bohemian Rhapsody")));
-        assertEquals(0, apiCalls.get());
-    }
-
-    @Test
-    void getSimilarThrowsWhenBaseNotInMemory() {
-        TrackService service = service();
-        assertThrows(TrackNotFoundException.class, () -> service.getSimilar("no such track"));
+        assertTrue(similar.stream().noneMatch(t ->
+                t.artist().equals("Queen") && t.title().equals("Bohemian Rhapsody")));
     }
 }

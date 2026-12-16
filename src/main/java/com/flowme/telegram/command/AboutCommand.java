@@ -12,7 +12,7 @@ public class AboutCommand extends AbstractCommand {
     private final String text;
 
     public AboutCommand() {
-        super("/about", "описание бота");
+        super("/about", "Описание бота");
         this.text = loadText();
     }
 

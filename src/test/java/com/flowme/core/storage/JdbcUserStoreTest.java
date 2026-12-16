@@ -55,4 +55,64 @@ class JdbcUserStoreTest {
     void unknownUserIsEmpty() {
         assertTrue(store.find(999).isEmpty());
     }
+
+    @Test
+    void saveUserCreatesAndUpdatesDisplayName() {
+        store.saveUser(10L, null);
+        assertTrue(store.find(10L).isPresent());
+        assertNull(store.find(10L).orElseThrow().displayName());
+
+        store.saveUser(10L, "Ivan");
+        assertEquals("Ivan", store.find(10L).orElseThrow().displayName());
+    }
+
+    @Test
+    void addCollectionTrackIsIdempotent() {
+        Track t = track("Queen", "Bohemian Rhapsody");
+        store.addCollectionTrack(5L, t);
+        store.addCollectionTrack(5L, t);
+
+        User loaded = store.find(5L).orElseThrow();
+        assertEquals(1, loaded.tracks().size());
+        assertEquals("Queen", loaded.tracks().get(0).artist());
+    }
+
+    @Test
+    void createPlaylistAndAddTrackPersists() {
+        store.createPlaylist(7L, "Road");
+        store.addPlaylistTrack(7L, "Road", track("Queen", "Bohemian Rhapsody"));
+        store.addPlaylistTrack(7L, "road", track("Queen", "Bohemian Rhapsody")); // duplicate
+
+        User loaded = store.find(7L).orElseThrow();
+        assertEquals(1, loaded.playlists().size());
+        assertEquals("Road", loaded.playlists().get(0).name());
+        assertEquals(1, loaded.playlists().get(0).size());
+    }
+
+    @Test
+    void createPlaylistCaseInsensitiveNoDuplicate() {
+        store.createPlaylist(3L, "Chill");
+        store.createPlaylist(3L, "chill");
+
+        User loaded = store.find(3L).orElseThrow();
+        assertEquals(1, loaded.playlists().size());
+    }
+
+    @Test
+    void saveRoundTripsPlaylistsWithTracks() {
+        User user = new User(11L, "Katya");
+        user.addTrack(track("Nirvana", "Lithium"));
+        user.addPlaylist("Metal");
+        user.addTrackToPlaylist("Metal", track("Slipknot", "Eyeless"));
+        user.addTrackToPlaylist("Metal", track("Rammstein", "Du Hast"));
+
+        store.save(user);
+        User loaded = store.find(11L).orElseThrow();
+
+        assertEquals(1, loaded.tracks().size());
+        assertEquals(1, loaded.playlists().size());
+        assertEquals(2, loaded.findPlaylist("metal").orElseThrow().size());
+        assertTrue(loaded.findPlaylist("Metal").orElseThrow().tracks().stream()
+                .anyMatch(t -> t.artist().equals("Slipknot")));
+    }
 }

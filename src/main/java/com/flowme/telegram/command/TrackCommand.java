@@ -28,8 +28,14 @@ public class TrackCommand extends AbstractCommand {
     protected BotReply execute(IncomingMessage message) {
         TrackLookupResult result = tracks.lookup(message.args());
         if (result.isFound()) {
-            return BotReply.text("Найден трек:\n" + result.track().format());
+            return BotReply.withReplyKeyboard(
+                    "Найден трек:\n" + result.track().format(),
+                    com.flowme.telegram.menu.MainMenu.replyKeyboard()
+            );
         }
-        return BotReply.text(result.queueMessage());
+        return BotReply.withReplyKeyboard(
+                result.queueMessage(),
+                com.flowme.telegram.menu.MainMenu.replyKeyboard()
+        );
     }
 }

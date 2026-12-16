@@ -41,6 +41,7 @@ class TrackServiceTest {
         return new TrackService(storage);
     }
 
+    /** Трек из памяти находится без обращения к внешнему API. */
     @Test
     void lookupReturnsTrackFromMemoryWithoutCallingApi() {
         TrackService svc = service();
@@ -53,6 +54,7 @@ class TrackServiceTest {
         assertEquals(0, apiCalls.get());
     }
 
+    /** Неизвестный трек ставится в очередь, API не вызывается. */
     @Test
     void lookupQueuesUnknownTrackWithoutCallingApi() {
         TrackService svc = service();
@@ -67,6 +69,7 @@ class TrackServiceTest {
         assertEquals("never gonna give you up", queue.pending().get(0).query());
     }
 
+    /** Повторный lookup того же запроса не дублирует запись в очереди. */
     @Test
     void lookupDoesNotDuplicateQueueEntry() {
         TrackService svc = service();
@@ -78,22 +81,26 @@ class TrackServiceTest {
         assertEquals(1, queue.pending().size());
     }
 
+    /** Пустой запрос приводит к TrackNotFoundException. */
     @Test
     void emptyQueryThrows() {
         assertThrows(TrackNotFoundException.class, () -> service().lookup("  "));
     }
 
+    /** getTrack возвращает трек из памяти по подстроке. */
     @Test
     void getTrackReturnsFromMemory() {
         Track t = service().getTrack("queen");
         assertEquals("Queen", t.artist());
     }
 
+    /** getTrack для отсутствующего трека бросает исключение. */
     @Test
     void getTrackThrowsWhenMissing() {
         assertThrows(TrackNotFoundException.class, () -> service().getTrack("missing"));
     }
 
+    /** getSimilar возвращает другие сохранённые треки, не включая сам исходный. */
     @Test
     void getSimilarReturnsOtherSavedTracks() {
         tracks.saveIfAbsent(new Track("Nirvana", "Lithium", Duration.ofSeconds(200)));

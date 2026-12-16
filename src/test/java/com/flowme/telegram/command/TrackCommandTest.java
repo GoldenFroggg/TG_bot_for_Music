@@ -32,6 +32,7 @@ class TrackCommandTest {
         command = new TrackCommand(new TrackService(storage));
     }
 
+    /** /track с известным названием возвращает информацию о треке. */
     @Test
     void returnsFoundTrack() {
         IncomingMessage msg = new IncomingMessage(1L, 2L, "/track", "bohemian");
@@ -41,6 +42,7 @@ class TrackCommandTest {
         assertTrue(reply.text().contains("Bohemian") || reply.text().contains("Queen"));
     }
 
+    /** Неизвестный трек — сообщение о постановке в очередь. */
     @Test
     void returnsQueueMessageWhenMissing() {
         IncomingMessage msg = new IncomingMessage(1L, 2L, "/track", "totally unknown track");
@@ -50,6 +52,7 @@ class TrackCommandTest {
         assertTrue(reply.text().contains("очередь"));
     }
 
+    /** Пустые аргументы /track вызывают InvalidArgumentException. */
     @Test
     void blankArgsThrowInvalidArgument() {
         IncomingMessage msg = new IncomingMessage(1L, 2L, "/track", "  ");

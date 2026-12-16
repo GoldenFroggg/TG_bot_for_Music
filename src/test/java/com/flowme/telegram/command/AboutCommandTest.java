@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class AboutCommandTest {
 
+    /** /about возвращает непустой текстовый ответ. */
     @Test
     public void testAboutCommandReturnsNonEmptyText() {
         AboutCommand command = new AboutCommand();

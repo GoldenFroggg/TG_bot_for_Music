@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TrackLookupResultTest {
 
+    /** Успешный результат: isFound=true, есть трек, сообщения об очереди нет. */
     @Test
     void foundResult() {
         Track track = new Track("A", "B", Duration.ofSeconds(10));
@@ -19,6 +20,7 @@ class TrackLookupResultTest {
         assertNull(result.queueMessage());
     }
 
+    /** Результат «в очереди»: isFound=false, трека нет, есть текст сообщения. */
     @Test
     void queuedResult() {
         TrackLookupResult result = TrackLookupResult.queued("в очереди");

@@ -35,6 +35,7 @@ class MusicStorageServiceTest {
         return new Track("Queen", "Bohemian Rhapsody", Duration.ofSeconds(355));
     }
 
+    /** В очередь нельзя добавить один и тот же запрос дважды (без учёта регистра и пробелов). */
     @Test
     void addToQueueIgnoresDuplicatesCaseInsensitive() {
         MusicStorageService s = service(q -> Optional.empty());
@@ -44,6 +45,7 @@ class MusicStorageServiceTest {
         assertEquals(1, s.listQueue().size());
     }
 
+    /** Найденный во внешнем источнике трек сохраняется в память и убирается из очереди. */
     @Test
     void foundTrackIsSavedAndRemovedFromQueue() {
         MusicStorageService s = service(q -> Optional.of(queen()));
@@ -55,6 +57,7 @@ class MusicStorageServiceTest {
         assertTrue(s.listQueue().isEmpty());
     }
 
+    /** Если трек уже в памяти, внешний источник не вызывается, элемент просто снимается с очереди. */
     @Test
     void trackAlreadyInMemorySkipsExternalSource() {
         AtomicInteger calls = new AtomicInteger();
@@ -71,6 +74,7 @@ class MusicStorageServiceTest {
         assertTrue(s.listQueue().isEmpty());
     }
 
+    /** После исчерпания MAX_ATTEMPTS ненайденный трек удаляется из очереди. */
     @Test
     void notFoundStaysInQueueUntilAttemptsRunOut() {
         MusicStorageService s = service(q -> Optional.empty());
@@ -86,6 +90,7 @@ class MusicStorageServiceTest {
         assertTrue(s.getAllSavedTracks().isEmpty());
     }
 
+    /** Ошибка источника (исключение) не тратит попытки — элемент остаётся в очереди. */
     @Test
     void sourceErrorKeepsItemInQueueWithoutPenalty() {
         MusicStorageService s = service(q -> {
@@ -100,6 +105,7 @@ class MusicStorageServiceTest {
         assertEquals(1, s.listQueue().size());
     }
 
+    /** Символ % в запросе не трактуется как SQL-wildcard при поиске в памяти. */
     @Test
     void percentSignInQueryIsNotAWildcard() {
         tracks.saveIfAbsent(queen());
@@ -107,6 +113,7 @@ class MusicStorageServiceTest {
         assertTrue(service(q -> Optional.empty()).findInMemory("%").isEmpty());
     }
 
+    /** Один и тот же трек (разный регистр) не сохраняется в store дважды. */
     @Test
     void sameTrackIsNotSavedTwice() {
         assertTrue(tracks.saveIfAbsent(queen()));

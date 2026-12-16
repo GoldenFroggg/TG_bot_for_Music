@@ -12,6 +12,7 @@ class UserTest {
         return new Track(artist, title, Duration.ofSeconds(180));
     }
 
+    /** В коллекцию пользователя один трек попадает только один раз (без учёта регистра). */
     @Test
     void addTrackToCollectionWithoutDuplicates() {
         User user = new User(1L, "Alice");
@@ -23,6 +24,7 @@ class UserTest {
         assertEquals(1, user.tracks().size());
     }
 
+    /** Создание плейлиста и добавление в него трека (повтор не дублирует). */
     @Test
     void createPlaylistAndAddTrack() {
         User user = new User(42L);
@@ -36,6 +38,7 @@ class UserTest {
         assertEquals(1, user.findPlaylist("Road").orElseThrow().size());
     }
 
+    /** Два плейлиста с одинаковым именем (разный регистр) запрещены. */
     @Test
     void duplicatePlaylistNameThrows() {
         User user = new User(1L);
@@ -43,6 +46,7 @@ class UserTest {
         assertThrows(IllegalArgumentException.class, () -> user.addPlaylist("chill"));
     }
 
+    /** Добавление трека в несуществующий плейлист выбрасывает исключение. */
     @Test
     void addToMissingPlaylistThrows() {
         User user = new User(1L);

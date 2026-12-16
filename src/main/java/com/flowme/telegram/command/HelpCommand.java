@@ -42,6 +42,12 @@ public class HelpCommand extends AbstractCommand {
                 })
                 .sorted()
                 .collect(Collectors.joining("\n"));
-        return MainMenu.helpText("Доступные команды:\n" + text);
+
+        List<String> commandNames = handlers.stream()
+                .map(CommandHandler::name)
+                .sorted()
+                .collect(Collectors.toList());
+
+        return MainMenu.helpWithCommands("Доступные команды:\n" + text, commandNames);
     }
 }

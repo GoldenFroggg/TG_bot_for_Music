@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DatabaseTest {
 
+    /** inMemory() создаёт независимые БД: данные одной не видны в другой. */
     @Test
     void inMemoryCreatesIndependentDatabases() throws Exception {
         Database a = Database.inMemory();
@@ -28,6 +29,7 @@ class DatabaseTest {
         }
     }
 
+    /** initSchema создаёт все нужные таблицы (TRACKS, USERS, плейлисты, очередь и т.д.). */
     @Test
     void initSchemaCreatesExpectedTables() throws Exception {
         Database db = Database.inMemory();

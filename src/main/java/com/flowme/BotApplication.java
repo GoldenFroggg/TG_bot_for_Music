@@ -12,6 +12,7 @@ import com.flowme.core.storage.*;
 import com.flowme.telegram.CommandRouter;
 import com.flowme.telegram.FlowmeMusicBot;
 import com.flowme.telegram.command.*;
+import com.flowme.telegram.state.SessionStore;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
@@ -87,10 +88,11 @@ public class BotApplication {
             // 4. HelpCommand всегда последней: ей нужен весь список
             handlers.add(new HelpCommand(handlers));
 
-            // 5. Роутер
+            // 5. Роутер + хранилище состояний диалога
             CommandRouter router = new CommandRouter(handlers);
+            SessionStore sessions = new SessionStore();
 
-            botsApplication.registerBot(botToken, new FlowmeMusicBot(telegramClient, router));
+            botsApplication.registerBot(botToken, new FlowmeMusicBot(telegramClient, router, sessions));
             System.out.println("Бот успешно запущен и готов к работе!");
             System.out.println("Память треков: " + dataDir.resolve("tracks_memory.txt").toAbsolutePath());
             System.out.println("Очередь подгрузки: " + dataDir.resolve("tracks_queue.txt").toAbsolutePath());

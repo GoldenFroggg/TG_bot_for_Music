@@ -24,6 +24,7 @@ class JdbcUserStoreTest {
         return new Track(artist, title, Duration.ofSeconds(200));
     }
 
+    /** save + find сохраняют имя и порядок треков в коллекции. */
     @Test
     void saveAndLoadKeepsNameAndTracksInOrder() {
         User user = new User(42, "Anna");
@@ -39,6 +40,7 @@ class JdbcUserStoreTest {
         assertEquals("Nirvana", loaded.tracks().get(1).artist());
     }
 
+    /** Повторный save не дублирует уже сохранённые треки коллекции. */
     @Test
     void savingAgainDoesNotDuplicateTracks() {
         User user = new User(1, "Boris");
@@ -51,11 +53,13 @@ class JdbcUserStoreTest {
         assertEquals(2, store.find(1).orElseThrow().tracks().size());
     }
 
+    /** find для неизвестного userId возвращает empty. */
     @Test
     void unknownUserIsEmpty() {
         assertTrue(store.find(999).isEmpty());
     }
 
+    /** saveUser создаёт пользователя и позже обновляет displayName. */
     @Test
     void saveUserCreatesAndUpdatesDisplayName() {
         store.saveUser(10L, null);
@@ -66,6 +70,7 @@ class JdbcUserStoreTest {
         assertEquals("Ivan", store.find(10L).orElseThrow().displayName());
     }
 
+    /** addCollectionTrack идемпотентен: один и тот же трек не дублируется. */
     @Test
     void addCollectionTrackIsIdempotent() {
         Track t = track("Queen", "Bohemian Rhapsody");
@@ -77,6 +82,7 @@ class JdbcUserStoreTest {
         assertEquals("Queen", loaded.tracks().get(0).artist());
     }
 
+    /** createPlaylist + addPlaylistTrack сохраняются; дубликат трека в плейлисте игнорируется. */
     @Test
     void createPlaylistAndAddTrackPersists() {
         store.createPlaylist(7L, "Road");
@@ -89,6 +95,7 @@ class JdbcUserStoreTest {
         assertEquals(1, loaded.playlists().get(0).size());
     }
 
+    /** Создание плейлиста с тем же именем в другом регистре не создаёт дубликат. */
     @Test
     void createPlaylistCaseInsensitiveNoDuplicate() {
         store.createPlaylist(3L, "Chill");
@@ -98,6 +105,7 @@ class JdbcUserStoreTest {
         assertEquals(1, loaded.playlists().size());
     }
 
+    /** Полный round-trip: коллекция + плейлист с несколькими треками читаются обратно. */
     @Test
     void saveRoundTripsPlaylistsWithTracks() {
         User user = new User(11L, "Katya");

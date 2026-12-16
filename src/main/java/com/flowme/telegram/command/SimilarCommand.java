@@ -30,12 +30,18 @@ public class SimilarCommand extends AbstractCommand {
     protected BotReply execute(IncomingMessage message) {
         List<Track> similar = tracks.getSimilar(message.args());
         if (similar.isEmpty()) {
-            return BotReply.text("Похожих треков не нашлось");
+            return BotReply.withReplyKeyboard(
+                    "Похожих треков не нашлось",
+                    com.flowme.telegram.menu.MainMenu.replyKeyboard()
+            );
         }
         StringBuilder sb = new StringBuilder("Похожие треки:\n");
         for (int i = 0; i < similar.size(); i++) {
             sb.append(i + 1).append(". ").append(similar.get(i).format()).append('\n');
         }
-        return BotReply.text(sb.toString().trim());
+        return BotReply.withReplyKeyboard(
+                sb.toString().trim(),
+                com.flowme.telegram.menu.MainMenu.replyKeyboard()
+        );
     }
 }

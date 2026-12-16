@@ -35,6 +35,7 @@ class UserServiceTest {
         tracks.saveIfAbsent(new Track("Nirvana", "Smells Like Teen Spirit", Duration.ofSeconds(301)));
     }
 
+    /** Создание плейлиста и его появление в списке. */
     @Test
     void createPlaylistAndList() {
         String created = users.createPlaylist(10L, "Drive");
@@ -44,6 +45,7 @@ class UserServiceTest {
         assertTrue(list.contains("Drive"));
     }
 
+    /** Добавление трека из памяти в плейлист и проверка через showPlaylist. */
     @Test
     void addTrackToPlaylistFromMemory() {
         users.createPlaylist(10L, "Drive");
@@ -55,6 +57,7 @@ class UserServiceTest {
         assertTrue(show.contains("Bohemian"));
     }
 
+    /** /fav добавляет трек в личную коллекцию пользователя. */
     @Test
     void favAddsToPersonalCollection() {
         String msg = users.addTrackToCollection(7L, "nirvana");
@@ -64,6 +67,7 @@ class UserServiceTest {
         assertTrue(list.contains("Nirvana"));
     }
 
+    /** Коллекция и плейлисты сохраняются в БД и читаются без кэша UserService. */
     @Test
     void collectionAndPlaylistSurviveReloadFromDb() {
         users.getOrCreate(42L, "Anna");
@@ -80,6 +84,7 @@ class UserServiceTest {
         assertEquals("Nirvana", loaded.findPlaylist("Road").orElseThrow().tracks().get(0).artist());
     }
 
+    /** Добавление неизвестного трека в плейлист бросает TrackNotFoundException. */
     @Test
     void unknownTrackThrows() {
         users.createPlaylist(1L, "X");
@@ -87,17 +92,20 @@ class UserServiceTest {
                 () -> users.addTrackToPlaylist(1L, "X", "no such track xyz"));
     }
 
+    /** Пустое имя плейлиста — InvalidArgumentException. */
     @Test
     void emptyPlaylistNameThrows() {
         assertThrows(InvalidArgumentException.class, () -> users.createPlaylist(1L, "  "));
     }
 
+    /** Дубликат имени плейлиста (разный регистр) запрещён. */
     @Test
     void duplicatePlaylistNameThrows() {
         users.createPlaylist(1L, "Chill");
         assertThrows(InvalidArgumentException.class, () -> users.createPlaylist(1L, "chill"));
     }
 
+    /** Повторное добавление того же трека в избранное сообщает, что он уже там. */
     @Test
     void favDuplicateReportsAlreadyThere() {
         users.addTrackToCollection(3L, "queen");

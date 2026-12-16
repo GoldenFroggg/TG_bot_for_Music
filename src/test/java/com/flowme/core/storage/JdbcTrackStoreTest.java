@@ -25,6 +25,7 @@ class JdbcTrackStoreTest {
         return new Track(artist, title, Duration.ofSeconds(sec));
     }
 
+    /** saveIfAbsent вставляет трек один раз; повтор (даже с другим регистром) возвращает false. */
     @Test
     void saveIfAbsentInsertsOnce() {
         Track t = track("Queen", "Bohemian Rhapsody", 355);
@@ -37,6 +38,7 @@ class JdbcTrackStoreTest {
         assertEquals(355, all.get(0).length().getSeconds());
     }
 
+    /** Поиск по подстроке без учёта регистра; пустой/несуществующий запрос — empty. */
     @Test
     void findByQuerySubstringCaseInsensitive() {
         store.saveIfAbsent(track("Queen", "Bohemian Rhapsody", 355));
@@ -51,6 +53,7 @@ class JdbcTrackStoreTest {
         assertTrue(store.findByQuery("   ").isEmpty());
     }
 
+    /** findAll возвращает треки в порядке вставки. */
     @Test
     void findAllReturnsInInsertionOrder() {
         store.saveIfAbsent(track("A", "One", 10));

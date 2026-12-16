@@ -12,12 +12,14 @@ class PlaylistTest {
         return new Track(artist, title, Duration.ofSeconds(180));
     }
 
+    /** Пустое или null-имя плейлиста должно вызывать исключение. */
     @Test
     void blankNameThrows() {
         assertThrows(IllegalArgumentException.class, () -> new Playlist("  "));
         assertThrows(IllegalArgumentException.class, () -> new Playlist(null));
     }
 
+    /** Один и тот же трек (без учёта регистра) не добавляется дважды. */
     @Test
     void addTrackWithoutDuplicates() {
         Playlist pl = new Playlist("Road");
@@ -26,6 +28,7 @@ class PlaylistTest {
         assertEquals(1, pl.size());
     }
 
+    /** format() включает название плейлиста и данные треков. */
     @Test
     void formatContainsNameAndTracks() {
         Playlist pl = new Playlist("Drive");

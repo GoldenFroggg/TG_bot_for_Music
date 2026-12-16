@@ -19,6 +19,7 @@ class JdbcLoadQueueStoreTest {
         queue = new JdbcLoadQueueStore(db);
     }
 
+    /** add игнорирует дубликаты запросов (без учёта регистра и лишних пробелов). */
     @Test
     void addIgnoresDuplicatesCaseInsensitive() {
         assertTrue(queue.add("Queen Bohemian", 1L));
@@ -27,6 +28,7 @@ class JdbcLoadQueueStoreTest {
         assertEquals("Queen Bohemian", queue.pending().get(0).query());
     }
 
+    /** markDone убирает элемент из pending, остальные остаются. */
     @Test
     void markDoneRemovesFromPending() {
         queue.add("track one", null);
@@ -40,6 +42,7 @@ class JdbcLoadQueueStoreTest {
         assertEquals("track two", pending.get(0).query());
     }
 
+    /** После maxAttempts неудачных попыток элемент удаляется из очереди. */
     @Test
     void failedAttemptsEventuallyNotFound() {
         queue.add("unknown", null);
@@ -57,6 +60,7 @@ class JdbcLoadQueueStoreTest {
         assertTrue(queue.pending().isEmpty());
     }
 
+    /** pending возвращает элементы в порядке FIFO (первый добавленный — первый). */
     @Test
     void pendingOrderIsFifo() {
         queue.add("first", null);

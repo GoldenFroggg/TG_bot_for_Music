@@ -1,37 +1,38 @@
 package com.flowme.core.service;
 
+import com.flowme.core.domain.Track;
 import com.flowme.core.exception.InvalidArgumentException;
 import com.flowme.core.exception.TrackNotFoundException;
+import com.flowme.core.storage.Database;
+import com.flowme.core.storage.JdbcLoadQueueStore;
+import com.flowme.core.storage.JdbcTrackStore;
+import com.flowme.core.storage.JdbcUserStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class UserServiceTest {
 
-    @TempDir
-    Path tempDir;
-
     private UserService users;
+    private JdbcTrackStore tracks;
+    private JdbcUserStore userStore;
 
     @BeforeEach
-    void setUp() throws Exception {
-        Path memory = tempDir.resolve("tracks_memory.txt");
-        Path queue = tempDir.resolve("tracks_queue.txt");
-        Files.writeString(memory, """
-                Queen|Bohemian Rhapsody|355
-                Nirvana|Smells Like Teen Spirit|301
-                """, StandardCharsets.UTF_8);
-        Files.writeString(queue, "", StandardCharsets.UTF_8);
-        MusicStorageService storage = new MusicStorageService(
-                memory.toString(), queue.toString(), q -> Optional.empty());
-        users = new UserService(storage);
+    void setUp() {
+        Database db = Database.inMemory();
+        db.initSchema();
+        tracks = new JdbcTrackStore(db);
+        JdbcLoadQueueStore queue = new JdbcLoadQueueStore(db);
+        userStore = new JdbcUserStore(db);
+        MusicStorageService storage = new MusicStorageService(tracks, queue, q -> Optional.empty());
+        users = new UserService(storage, userStore);
+
+        tracks.saveIfAbsent(new Track("Queen", "Bohemian Rhapsody", Duration.ofSeconds(355)));
+        tracks.saveIfAbsent(new Track("Nirvana", "Smells Like Teen Spirit", Duration.ofSeconds(301)));
     }
 
     @Test
@@ -64,6 +65,22 @@ class UserServiceTest {
     }
 
     @Test
+    void collectionAndPlaylistSurviveReloadFromDb() {
+        users.getOrCreate(42L, "Anna");
+        users.addTrackToCollection(42L, "queen");
+        users.createPlaylist(42L, "Road");
+        users.addTrackToPlaylist(42L, "Road", "nirvana");
+
+        // Читаем напрямую из БД (без кэша UserService)
+        var loaded = userStore.find(42L).orElseThrow();
+        assertEquals("Anna", loaded.displayName());
+        assertEquals(1, loaded.tracks().size());
+        assertEquals(1, loaded.playlists().size());
+        assertEquals(1, loaded.findPlaylist("Road").orElseThrow().size());
+        assertEquals("Nirvana", loaded.findPlaylist("Road").orElseThrow().tracks().get(0).artist());
+    }
+
+    @Test
     void unknownTrackThrows() {
         users.createPlaylist(1L, "X");
         assertThrows(TrackNotFoundException.class,
@@ -73,5 +90,18 @@ class UserServiceTest {
     @Test
     void emptyPlaylistNameThrows() {
         assertThrows(InvalidArgumentException.class, () -> users.createPlaylist(1L, "  "));
+    }
+
+    @Test
+    void duplicatePlaylistNameThrows() {
+        users.createPlaylist(1L, "Chill");
+        assertThrows(InvalidArgumentException.class, () -> users.createPlaylist(1L, "chill"));
+    }
+
+    @Test
+    void favDuplicateReportsAlreadyThere() {
+        users.addTrackToCollection(3L, "queen");
+        String second = users.addTrackToCollection(3L, "Bohemian");
+        assertTrue(second.toLowerCase().contains("уже"));
     }
 }
